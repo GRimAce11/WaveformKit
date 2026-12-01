@@ -2271,7 +2271,7 @@ extension WaveformKitTests {
     func testFFTAnalyzerWithNoBandsComputesNothing() {
         let analyzer = FFTAnalyzer(bandCount: 0)
         let samples = [Float](repeating: 0.5, count: 1024)
-        samples.withUnsafeBufferPointer { analyzer.push(samples: $0.baseAddress!, count: $0.count) }
+        _ = samples.withUnsafeBufferPointer { analyzer.push(samples: $0.baseAddress!, count: $0.count) }
         var out: [Float] = []
         analyzer.computeBands(out: &out)
         XCTAssertEqual(out, [])
