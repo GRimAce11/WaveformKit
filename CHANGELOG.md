@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-01
+
+Bug fixes, chiefly for `AVAudioEnginePlayer` and `MicrophoneRecorder`, which crashed as soon as
+audio started when built in the Swift 6 language mode. No API changes.
+
 ### Fixed
 
 - `AVAudioEnginePlayer` and `MicrophoneRecorder` crashed as soon as audio started. Their tap

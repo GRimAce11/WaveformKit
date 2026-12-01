@@ -12,7 +12,7 @@ external dependencies.
 ![Swift](https://img.shields.io/badge/Swift-6.0+-orange?logo=swift)
 ![Platforms](https://img.shields.io/badge/Platforms-iOS%2017%20%7C%20macOS%2014%20%7C%20tvOS%2017%20%7C%20visionOS%201%20%7C%20watchOS%2010-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Tests](https://img.shields.io/badge/Tests-196%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-203%20passing-brightgreen)
 
 ```swift
 @State private var loader = WaveformLoader()
@@ -97,7 +97,7 @@ playback moves.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/GRimAce11/WaveformKit.git", from: "0.8.0")
+    .package(url: "https://github.com/GRimAce11/WaveformKit.git", from: "0.8.1")
 ]
 ```
 
