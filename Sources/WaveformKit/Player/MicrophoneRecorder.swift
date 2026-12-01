@@ -88,6 +88,10 @@ public final class MicrophoneRecorder: WaveformPlayerAdapter {
     @ObservationIgnored private let teardown = AudioTeardown()
     @ObservationIgnored private var summaryPublishCounter: Int = 0
     @ObservationIgnored private let summaryPublishEveryNBins: Int
+    /// `start()` is between its guard and `isRecording = true`.  It suspends while asking for
+    /// permission, so without this a second call in that window would pass the guard and
+    /// install a second tap on the input bus, which AVAudioEngine answers with an exception.
+    @ObservationIgnored private var isStarting = false
 
     #if os(iOS) || os(visionOS)
     /// `AVAudioSession.CategoryOptions.allowBluetooth` was renamed to `.allowBluetoothHFP` in
@@ -108,6 +112,7 @@ public final class MicrophoneRecorder: WaveformPlayerAdapter {
         maxBins: Int = 4000,
         onInterruption: (@MainActor (MicrophoneInterruption) -> Void)? = nil
     ) {
+        let bandCount = max(0, bandCount)   // 0 turns the spectrum off; negative would trap
         self.bandCount = bandCount
         self.binsPerSecond = max(1, binsPerSecond)
         self.maximumDuration = maximumDuration
@@ -142,7 +147,9 @@ public final class MicrophoneRecorder: WaveformPlayerAdapter {
     }
 
     public func start() async throws {
-        guard !isRecording else { throw MicrophoneRecorderError.alreadyRecording }
+        guard !isRecording, !isStarting else { throw MicrophoneRecorderError.alreadyRecording }
+        isStarting = true
+        defer { isStarting = false }
 
         guard await Self.requestPermission() else {
             lastError = .permissionDenied
@@ -202,11 +209,10 @@ public final class MicrophoneRecorder: WaveformPlayerAdapter {
             }
         }
 
-        let storageRef = storage
-        let fileRef = outputFile
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            Self.processBuffer(buffer, storage: storageRef, file: fileRef)
-        }
+        inputNode.installTap(
+            onBus: 0, bufferSize: 1024, format: format,
+            block: Self.makeTap(storage: storage, file: outputFile)
+        )
 
         do {
             try engine.start()
@@ -468,6 +474,17 @@ public final class MicrophoneRecorder: WaveformPlayerAdapter {
         if let file {
             try? file.write(from: buffer)
         }
+    }
+
+    /// The tap block, built outside the main actor.  AVAudioEngine calls it on the audio render
+    /// thread, and `AVAudioNodeTapBlock` is not `@Sendable`: a closure written inside this
+    /// main-actor class would inherit main-actor isolation, and Swift 6 traps the first time the
+    /// render thread calls it.
+    nonisolated private static func makeTap(
+        storage: AmplitudeTapStorage,
+        file: AVAudioFile?
+    ) -> AVAudioNodeTapBlock {
+        { buffer, _ in processBuffer(buffer, storage: storage, file: file) }
     }
 
     deinit {

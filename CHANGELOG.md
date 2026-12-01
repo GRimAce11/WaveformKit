@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `AVAudioEnginePlayer` and `MicrophoneRecorder` crashed as soon as audio started. Their tap
+  blocks, written inside a main-actor class, inherited main-actor isolation (`AVAudioNodeTapBlock`
+  is not `Sendable`), and Swift 6 traps when the audio thread calls an isolated closure. The taps
+  are now built in a `nonisolated` function, and the player's completion handler is `@Sendable`.
+- `AVAudioEnginePlayer`: seeking while playing no longer marks the track finished. The player
+  node fires the dropped segment's completion handler on every seek, and that handler used to set
+  `isPlaying` to `false`, `didFinish` to `true` and `currentTime` to the end while audio kept
+  playing. Completions now carry a generation and only the current segment's counts.
+- `AVAudioEnginePlayer`: `play()` after the track finishes (or after seeking to the very end)
+  starts again from the beginning. It used to report playing with nothing scheduled, in silence.
+- `MicrophoneRecorder`: a second `start()` while the first is still waiting for permission now
+  throws `alreadyRecording`. Before, both got through and the second tap on the input bus crashed
+  the app.
+- `WaveformLoader`: starting a new load while one is running no longer resets the state to
+  `.idle` (or `.failed`) when the old one unwinds, and the old load's progress no longer reaches
+  the new one.
+- `AudioDecoder`: the short leftover bar at the end of a file is measured over a full bar's width,
+  so it can no longer become the loudest bar and shrink all the others. The pyramid already did
+  this.
+- No more traps on bad input: a NaN or infinite `currentTime` (VoiceOver's time readout reads it as
+  0:00), `bandCount: 0` or negative on `AVAudioEnginePlayer`, `MicrophoneRecorder` and
+  `AVPlayerAmplitudeTap` (no spectrum), and an input format reporting 0 Hz.
+
 ## [0.8.0] - 2026-11-27
 
 Phase 5 finishes its platform work: WaveformKit now builds for every Apple platform. Apple Watch

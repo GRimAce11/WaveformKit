@@ -49,13 +49,15 @@ struct WatchPlaybackScreen: View {
             }
         }
         .navigationTitle("Play and zoom")
-        .task { setUp() }
+        .task { await setUp() }
         .onDisappear { player?.stop() }
     }
 
-    private func setUp() {
+    private func setUp() async {
         guard player == nil else { return }
-        guard let url = AudioCatalog.testTone(duration: 20) else {
+        // Written off the main actor: in a Debug build on a watch it takes long enough to
+        // freeze the screen.
+        guard let url = await AudioCatalog.makeTestTone(duration: 20) else {
             errorText = "Could not create the test tone."
             return
         }

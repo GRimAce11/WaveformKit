@@ -5,6 +5,10 @@ import AVFoundation
 ///
 /// All demo screens load audio through this catalog so there's one place to
 /// control what plays. The test tone is always available without network access.
+///
+/// The demo targets default to main-actor isolation, so everything here is marked
+/// `nonisolated`: generating a tone is hundreds of thousands of `sin` calls, and callers on a
+/// watch should be able to run it off the main actor (see `makeTestTone`).
 enum AudioCatalog {
 
     /// Returns the URL of a locally generated test tone, creating it if needed.
@@ -12,7 +16,7 @@ enum AudioCatalog {
     /// The tone sweeps frequency from 220 Hz to 2.2 kHz over its duration and
     /// applies a rhythmic beat envelope so the waveform varies visually and the
     /// reactive/dancing bars have something to respond to.
-    static func testTone(duration: Double = 30) -> URL? {
+    nonisolated static func testTone(duration: Double = 30) -> URL? {
         let name = "wkdemo-tone-\(Int(duration))s.caf"
         let dest = cacheDirectory.appendingPathComponent(name)
         guard !FileManager.default.fileExists(atPath: dest.path) else { return dest }
@@ -25,7 +29,7 @@ enum AudioCatalog {
     }
 
     /// Removes all previously generated test tones. Call when the cache is stale.
-    static func clearLocalCache() {
+    nonisolated static func clearLocalCache() {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: cacheDirectory, includingPropertiesForKeys: nil)) ?? []
         for f in files where f.lastPathComponent.hasPrefix("wkdemo-") {
@@ -33,9 +37,17 @@ enum AudioCatalog {
         }
     }
 
+    /// `testTone(duration:)` on a background thread, so the first open of a screen doesn't
+    /// stall its UI while the tone is written.
+    static func makeTestTone(duration: Double = 30) async -> URL? {
+        await Task.detached(priority: .userInitiated) {
+            testTone(duration: duration)
+        }.value
+    }
+
     // MARK: - Internal
 
-    static var cacheDirectory: URL {
+    nonisolated static var cacheDirectory: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("WaveformKitDemo", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -53,7 +65,7 @@ enum ToneGenerator {
     /// - sweeps linearly from `lowHz` to `highHz` over `duration`
     /// - applies a rhythmic amplitude envelope (beat every ~0.5 s)
     /// - adds a slow modulating carrier for visual variety
-    static func write(
+    nonisolated static func write(
         to url: URL,
         duration: Double = 30,
         sampleRate: Double = 44100,

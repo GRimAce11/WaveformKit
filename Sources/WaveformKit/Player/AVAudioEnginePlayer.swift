@@ -60,6 +60,11 @@ public final class AVAudioEnginePlayer: WaveformPlayerAdapter, AmplitudeTap {
     @ObservationIgnored private var bandEnvelopes: [AmplitudeEnvelope]
     @ObservationIgnored private var seekOffset: TimeInterval = 0
     @ObservationIgnored private var tapInstalled = false
+    /// Bumped by every `schedule(from:)`.  A completion handler carries the generation it was
+    /// scheduled under, so callbacks from segments dropped by a seek or stop are ignored.
+    @ObservationIgnored private var scheduleGeneration = 0
+    /// A segment is scheduled and not yet played to its end.
+    @ObservationIgnored private var hasPendingSegment = false
     @ObservationIgnored private let onInterruption: (@MainActor (AudioInterruption) -> Void)?
     @ObservationIgnored private var wasPlayingBeforeInterruption: Bool = false
     @ObservationIgnored private let teardown = AudioTeardown()
@@ -76,6 +81,7 @@ public final class AVAudioEnginePlayer: WaveformPlayerAdapter, AmplitudeTap {
         } catch {
             throw AVAudioEnginePlayerError.fileLoadFailed(underlying: error as NSError)
         }
+        let bandCount = max(0, bandCount)   // 0 turns the spectrum off; negative would trap
         self.bandCount = bandCount
         self.autoResumeAfterInterruption = autoResumeAfterInterruption
         self.onInterruption = onInterruption
@@ -104,6 +110,15 @@ public final class AVAudioEnginePlayer: WaveformPlayerAdapter, AmplitudeTap {
 
     public func play() {
         guard !isPlaying else { return }
+        // Nothing left to play — the file ran out, or a seek landed on the very end.  Start
+        // again from the top rather than running a node with nothing scheduled, which would
+        // sit "playing" in silence forever.
+        if !hasPendingSegment {
+            playerNode.stop()
+            seekOffset = 0
+            currentTime = 0
+            guard schedule(from: 0) else { return }
+        }
         do {
             #if os(iOS) || os(tvOS) || os(visionOS) || os(watchOS)
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
@@ -142,25 +157,37 @@ public final class AVAudioEnginePlayer: WaveformPlayerAdapter, AmplitudeTap {
     }
 
     public func seek(to time: TimeInterval) {
+        guard time.isFinite else { return }
         let clamped = max(0, min(duration, time))
         let wasPlaying = isPlaying
+        // `stop()` fires the completion handler of the segment being replaced.  `schedule`
+        // moves to a new generation first, so that stale callback is ignored when it arrives.
         playerNode.stop()
         seekOffset = clamped
         currentTime = clamped
-        schedule(from: clamped)
-        if wasPlaying {
+        let scheduled = schedule(from: clamped)
+        guard wasPlaying else { return }
+        if scheduled {
             playerNode.play()
-            isPlaying = true
+        } else {
+            // Seeked to the very end: nothing to play, so finish now.
+            finishPlayback()
         }
     }
 
-    private func schedule(from time: TimeInterval) {
+    /// Schedules the file from `time` to the end.  Returns `false`, scheduling nothing, when
+    /// `time` is at or past the end — a zero-frame segment is invalid.
+    @discardableResult
+    private func schedule(from time: TimeInterval) -> Bool {
+        // Every schedule starts a new generation, which retires the completion handlers of
+        // everything scheduled before it.
+        scheduleGeneration &+= 1
+        let generation = scheduleGeneration
         let sampleRate = file.processingFormat.sampleRate
         let startFrame = AVAudioFramePosition((time * sampleRate).rounded())
         guard startFrame < file.length else {
-            // Schedule with zero frames is invalid; treat as immediate finish.
-            handleCompletion()
-            return
+            hasPendingSegment = false
+            return false
         }
         let frameCount = AVAudioFrameCount(file.length - startFrame)
         playerNode.scheduleSegment(
@@ -169,15 +196,30 @@ public final class AVAudioEnginePlayer: WaveformPlayerAdapter, AmplitudeTap {
             frameCount: frameCount,
             at: nil,
             completionCallbackType: .dataPlayedBack
-        ) { [weak self] _ in
+        ) { @Sendable [weak self] _ in
+            // Explicitly `@Sendable`: AVFoundation calls this on its own thread.  Written plainly
+            // in this main-actor class it would inherit main-actor isolation, and Swift 6 traps
+            // when an isolated closure runs off the main thread.
             Task { @MainActor [weak self] in
-                self?.handleCompletion()
+                self?.handleCompletion(generation: generation)
             }
         }
+        hasPendingSegment = true
+        return true
     }
 
-    private func handleCompletion() {
+    /// The segment's completion handler.  It also fires when `playerNode.stop()` drops a
+    /// segment — on every seek and stop — so only the current generation counts as the end of
+    /// the file.
+    private func handleCompletion(generation: Int) {
+        guard generation == scheduleGeneration else { return }
+        hasPendingSegment = false
         guard isPlaying else { return }
+        finishPlayback()
+    }
+
+    private func finishPlayback() {
+        hasPendingSegment = false
         isPlaying = false
         didFinish = true
         stopTimer()
@@ -186,11 +228,16 @@ public final class AVAudioEnginePlayer: WaveformPlayerAdapter, AmplitudeTap {
 
     private func installTap(format: AVAudioFormat) {
         guard !tapInstalled else { return }
-        let storageRef = storage
-        playerNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            Self.processBuffer(buffer, storage: storageRef)
-        }
+        playerNode.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.makeTap(storage: storage))
         tapInstalled = true
+    }
+
+    /// The tap block, built outside the main actor.  AVAudioEngine calls it on the audio render
+    /// thread, and `AVAudioNodeTapBlock` is not `@Sendable`: a closure written inside this
+    /// main-actor class would inherit main-actor isolation, and Swift 6 traps the first time the
+    /// render thread calls it — the moment playback starts.
+    nonisolated private static func makeTap(storage: AmplitudeTapStorage) -> AVAudioNodeTapBlock {
+        { buffer, _ in processBuffer(buffer, storage: storage) }
     }
 
     private func startTimer() {

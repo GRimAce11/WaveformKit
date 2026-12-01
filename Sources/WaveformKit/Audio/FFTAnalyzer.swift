@@ -32,7 +32,7 @@ final class FFTAnalyzer: @unchecked Sendable {
     init(fftSize: Int = 1024, bandCount: Int = 32, sampleRate: Float = 44100) {
         precondition((fftSize & (fftSize - 1)) == 0, "fftSize must be a power of two")
         self.fftSize = fftSize
-        self.bandCount = bandCount
+        self.bandCount = max(0, bandCount)
         self.sampleRate = sampleRate
         self.log2N = vDSP_Length(log2(Double(fftSize)))
         self.setup = vDSP_create_fftsetup(log2N, FFTRadix(kFFTRadix2))!
@@ -47,7 +47,7 @@ final class FFTAnalyzer: @unchecked Sendable {
         self.workImag = [Float](repeating: 0, count: half)
         self.windowed = [Float](repeating: 0, count: fftSize)
         self.magnitudes = [Float](repeating: 0, count: half)
-        self.bandEdges = Self.computeBandEdges(fftSize: fftSize, bandCount: bandCount, sampleRate: sampleRate)
+        self.bandEdges = Self.computeBandEdges(fftSize: fftSize, bandCount: self.bandCount, sampleRate: sampleRate)
     }
 
     /// Re-run band-edge mapping for a newly learned sample rate. Cheap (no FFT setup
@@ -61,7 +61,13 @@ final class FFTAnalyzer: @unchecked Sendable {
 
     /// Pure function so callers (and tests) can compute band edges without instantiating an FFT.
     /// Logarithmic edges between 40 Hz and Nyquist (capped at 16 kHz).
+    ///
+    /// No bands gives no edges.  A sample rate that is not positive and finite — an input node
+    /// that reports 0 Hz before its session is live, say — is read as 44.1 kHz, since the
+    /// arithmetic below would otherwise turn it into an infinite bin index and trap.
     static func computeBandEdges(fftSize: Int, bandCount: Int, sampleRate: Float) -> [Int] {
+        guard bandCount > 0 else { return [] }
+        let sampleRate: Float = sampleRate.isFinite && sampleRate > 0 ? sampleRate : 44100
         let half = fftSize / 2
         let minFreq: Float = 40
         let maxFreq: Float = min(sampleRate / 2, 16000)

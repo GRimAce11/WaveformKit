@@ -41,6 +41,7 @@ final class AmplitudeTapStorage: @unchecked Sendable {
     let analyzer: FFTAnalyzer
 
     init(bandCount: Int, sampleRate: Float) {
+        let bandCount = max(0, bandCount)
         self.bands       = [Float](repeating: 0, count: bandCount)
         self.bandScratch = [Float](repeating: 0, count: bandCount)
         self.analyzer    = FFTAnalyzer(fftSize: 1024, bandCount: bandCount, sampleRate: sampleRate)

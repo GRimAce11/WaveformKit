@@ -24,6 +24,7 @@ public final class AVPlayerAmplitudeTap: AmplitudeTap {
     @ObservationIgnored private let pollInterval: TimeInterval
 
     public init(player: AVPlayer, bandCount: Int = 32, pollRate: Double = 30) {
+        let bandCount = max(0, bandCount)   // 0 turns the spectrum off; negative would trap
         self.pollInterval = 1.0 / max(1, pollRate)
         self.storage = AmplitudeTapStorage(bandCount: bandCount, sampleRate: 44100)
         self.bands = [Float](repeating: 0, count: bandCount)

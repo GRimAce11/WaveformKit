@@ -2243,3 +2243,100 @@ extension WaveformKitTests {
         XCTAssertEqual(rtl, 5, accuracy: 1e-9, "…and later audio when it runs right to left")
     }
 }
+
+// MARK: - 0.8.1 fixes
+
+extension WaveformKitTests {
+
+    func testFormatTimeNeverTraps() {
+        XCTAssertEqual(WaveformView.formatTime(.nan), "0:00", "An unready player reports NaN")
+        XCTAssertEqual(WaveformView.formatTime(.infinity), "0:00")
+        XCTAssertEqual(WaveformView.formatTime(-.infinity), "0:00")
+        XCTAssertEqual(WaveformView.formatTime(-3), "0:00", "Negative times clamp to zero")
+        XCTAssertFalse(WaveformView.formatTime(1e300).isEmpty, "Huge times are capped, not trapped")
+    }
+
+    func testFFTBandEdgesWithNoBandsAreEmpty() {
+        XCTAssertEqual(FFTAnalyzer.computeBandEdges(fftSize: 1024, bandCount: 0, sampleRate: 44100), [])
+        XCTAssertEqual(FFTAnalyzer.computeBandEdges(fftSize: 1024, bandCount: -4, sampleRate: 44100), [])
+    }
+
+    func testFFTBandEdgesFallBackOnAnUnusableSampleRate() {
+        // An input node can report 0 Hz before its session is live.
+        let expected = FFTAnalyzer.computeBandEdges(fftSize: 1024, bandCount: 32, sampleRate: 44100)
+        XCTAssertEqual(FFTAnalyzer.computeBandEdges(fftSize: 1024, bandCount: 32, sampleRate: 0), expected)
+        XCTAssertEqual(FFTAnalyzer.computeBandEdges(fftSize: 1024, bandCount: 32, sampleRate: .nan), expected)
+    }
+
+    func testFFTAnalyzerWithNoBandsComputesNothing() {
+        let analyzer = FFTAnalyzer(bandCount: 0)
+        let samples = [Float](repeating: 0.5, count: 1024)
+        samples.withUnsafeBufferPointer { analyzer.push(samples: $0.baseAddress!, count: $0.count) }
+        var out: [Float] = []
+        analyzer.computeBands(out: &out)
+        XCTAssertEqual(out, [])
+    }
+
+    func testTapStorageClampsNegativeBandCount() {
+        // Public inits clamp too; this is the shared storage they build on.
+        let storage = AmplitudeTapStorage(bandCount: -1, sampleRate: 0)
+        XCTAssertEqual(storage.snapshot().bands, [])
+    }
+
+    func testShortTailBarDoesNotBecomeTheNormalisationPeak() {
+        // 40 bars of 1 000 frames, each exactly ten periods of a unit sine (RMS 1/√2), then a
+        // three-sample tail sitting on the crest.  Measured on its own the tail's RMS is 1, which
+        // used to become the peak and shrink every real bar to about 0.71.
+        let framesPerBar = 1_000
+        let bars = 40
+        var samples = (0..<(framesPerBar * bars)).map { Float(sin(2 * Double.pi * Double($0) / 100)) }
+        samples += [1, 1, 1]
+
+        var accumulator = AmplitudeAccumulator(
+            totalFrames: samples.count, channelCount: 1, targetBars: bars,
+            pyramidResolution: 0, onProgress: nil
+        )
+        // Odd-sized chunks, so the buffer is trimmed several times along the way.
+        var index = 0
+        while index < samples.count {
+            let end = min(samples.count, index + 777)
+            accumulator.append(samples[index..<end])
+            index = end
+        }
+        let summary = accumulator.finish(duration: 1, sampleRate: 44_100, channelCount: 1)
+
+        XCTAssertEqual(summary.amplitudes.count, bars + 1, "The tail still gets its own bar")
+        for amplitude in summary.amplitudes.prefix(bars) {
+            XCTAssertEqual(amplitude, 1, accuracy: 0.01)
+        }
+    }
+
+    @MainActor
+    func testSupersedingLoadKeepsTheNewLoadInProgress() async throws {
+        let first = try makeToneFile(duration: 20)
+        let second = try makeToneFile(duration: 20)
+        defer { removeFile(first); removeFile(second) }
+
+        let loader = WaveformLoader()
+        loader.load(url: first, useCache: false)
+        try await Task.sleep(for: .milliseconds(20))   // let the first decode get going
+        loader.load(url: second, useCache: false)
+
+        // The first task unwinds after its cancellation.  It must leave the second load alone.
+        for _ in 0..<30 {
+            try await Task.sleep(for: .milliseconds(10))
+            switch loader.state {
+            case .loading:
+                continue
+            case .loaded:
+                break
+            case .idle:
+                XCTFail("The superseded load reset the state to .idle")
+            case .failed(let error):
+                XCTFail("The superseded load reported an error: \(error)")
+            }
+            break
+        }
+        loader.cancel()
+    }
+}

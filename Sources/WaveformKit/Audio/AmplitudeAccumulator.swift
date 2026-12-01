@@ -71,7 +71,10 @@ struct AmplitudeAccumulator {
             }
         }
 
-        let trim = buildsPyramid ? min(consumed, fineConsumed) : consumed
+        // Keep one bar's width behind the slower read head, so `finish` can measure a short
+        // tail over a full-width window.  A pyramid bin is never wider than a bar, so this
+        // covers its tail as well.
+        let trim = (buildsPyramid ? min(consumed, fineConsumed) : consumed) - elementsPerBar
         if trim > elementsPerBar * 8 {
             buffer.removeFirst(trim)
             consumed -= trim
@@ -81,14 +84,15 @@ struct AmplitudeAccumulator {
 
     /// Bins the leftover samples, normalises, reports progress 1.0, and builds the summary.
     mutating func finish(duration: TimeInterval, sampleRate: Double, channelCount: Int) -> WaveformSummary {
+        // The leftover can be a handful of samples, and an RMS over a few samples of a sine can
+        // land anywhere up to its crest — enough to become the normalisation peak and shrink
+        // every other bin.  So each tail is measured over a full bin's width instead,
+        // overlapping the bin before it.
         if buffer.count > consumed {
-            amplitudes.append(Self.rms(buffer[consumed..<buffer.count]))
+            let from = max(0, buffer.count - elementsPerBar)
+            amplitudes.append(Self.rms(buffer[from..<buffer.count]))
         }
         if buildsPyramid, buffer.count > fineConsumed {
-            // The leftover can be a handful of samples, and an RMS over a few samples of a sine
-            // can land anywhere up to its crest — enough to become the normalisation peak and
-            // shrink every other bin.  Measure the tail over a full bin's width instead,
-            // overlapping the previous bin.
             let from = max(0, buffer.count - elementsPerFine)
             fine.append(Self.rms(buffer[from..<buffer.count]))
         }

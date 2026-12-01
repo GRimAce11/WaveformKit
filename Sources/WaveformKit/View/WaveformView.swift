@@ -380,8 +380,11 @@ public struct WaveformView: View {
         return renderer.cgImage
     }
 
+    /// `m:ss`, or `h:mm:ss` from an hour.  Never traps: a non-finite time (an unready player's
+    /// NaN) reads as 0:00, negatives clamp to 0, and anything past about 68 years is capped.
     nonisolated static func formatTime(_ t: TimeInterval) -> String {
-        let total = Int(t.rounded())
+        guard t.isFinite else { return "0:00" }
+        let total = Int(min(max(0, t), Double(Int32.max)).rounded())
         let minutes = total / 60
         let seconds = total % 60
         if minutes >= 60 {

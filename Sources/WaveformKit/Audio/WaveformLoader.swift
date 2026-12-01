@@ -43,6 +43,9 @@ public final class WaveformLoader {
     @ObservationIgnored private var lastTargetBars: Int = 200
     @ObservationIgnored private var lastUseCache: Bool = true
     @ObservationIgnored private var lastPyramidResolution = WaveformSummaryPyramid.defaultResolution
+    /// Bumped by every `load`.  Progress hops are queued on the main actor and can arrive after
+    /// a newer load has started, so each one checks it still belongs to the current load.
+    @ObservationIgnored private var loadGeneration = 0
 
     public init() {}
 
@@ -68,6 +71,8 @@ public final class WaveformLoader {
         lastPyramidResolution = pyramidResolution
         lastUseCache   = useCache
         state          = .loading(progress: 0)
+        loadGeneration &+= 1
+        let generation = loadGeneration
 
         loadTask = Task { [weak self] in
             guard let self else { return }
@@ -91,11 +96,13 @@ public final class WaveformLoader {
                         // Progress callback fires on the decoder's background executor.
                         // Hop to MainActor to update observable state.
                         Task { @MainActor [weak self] in
-                            guard let self, case .loading = self.state else { return }
+                            guard let self, self.loadGeneration == generation,
+                                  case .loading = self.state else { return }
                             self.state = .loading(progress: p)
                         }
                     }
                 )
+                // Superseded by `load` or `cancel`, which already set the state.
                 guard !Task.isCancelled else { return }
                 if useCache {
                     WaveformCache.save(
@@ -104,11 +111,11 @@ public final class WaveformLoader {
                     )
                 }
                 self.state = .loaded(summary)
-            } catch is CancellationError {
-                // Task was cancelled via cancel() — reset to idle without surfacing an error.
-                self.state = .idle
             } catch {
-                self.state = .failed(error)
+                // Cancelled by `load` or `cancel`: that call already set the state — `.idle`, or
+                // `.loading` for the load that replaced this one — so this task must not touch it.
+                guard !Task.isCancelled else { return }
+                self.state = error is CancellationError ? .idle : .failed(error)
             }
         }
     }
