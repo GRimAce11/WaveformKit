@@ -841,6 +841,12 @@ Release-by-release detail is in the [changelog](CHANGELOG.md).
 Bug reports, ideas and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Full API
 documentation is hosted on the Swift Package Index.
 
+## Support
+
+If this project saves you time, you can support its upkeep.
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/chethannayak)
+
 ## License
 
 [MIT](LICENSE)
