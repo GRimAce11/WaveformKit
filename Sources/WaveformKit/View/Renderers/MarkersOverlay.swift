@@ -156,9 +156,13 @@ struct MarkersOverlay: View {
             }
 
             if let label = m.label {
-                let labelAngle = m.isRegion
-                    ? (startAngle + (-CGFloat.pi / 2 + min(1, CGFloat((m.time + m.duration) / duration)) * .pi * 2)) / 2
-                    : startAngle
+                // Built in steps: as one expression this times out the Swift 6.2 type checker on watchOS.
+                var labelAngle: CGFloat = startAngle
+                if m.isRegion {
+                    let endFrac: CGFloat = min(1, CGFloat((m.time + m.duration) / duration))
+                    let endAngle: CGFloat = -CGFloat.pi / 2 + endFrac * CGFloat.pi * 2
+                    labelAngle = (startAngle + endAngle) / 2
+                }
                 let labelDistance = outerR + tickExtend + dotSize
                 let lx = center.x + cos(labelAngle) * labelDistance
                 let ly = center.y + sin(labelAngle) * labelDistance

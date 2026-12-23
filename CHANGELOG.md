@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The watchOS build failed on Swift 6.2: the type checker timed out on the label angle of circular markers.
+
 ## [0.8.1] - 2026-12-01
 
 Bug fixes, chiefly for `AVAudioEnginePlayer` and `MicrophoneRecorder`, which crashed as soon as
