@@ -34,7 +34,7 @@ final class AmplitudeTapStorage: @unchecked Sendable {
     /// Set in the MTAudioProcessingTap `prepare` callback; read in `process`.
     var sourceFormat: AudioStreamBasicDescription?
 
-    /// Float32 conversion buffer for Int16 PCM input.  Allocated once in `prepare`;
+    /// Float32 conversion buffer for integer PCM input.  Allocated once in `prepare`;
     /// reused every callback — zero heap allocations in the process path.
     var conversionScratch: [Float] = []
 
@@ -80,7 +80,10 @@ final class AmplitudeTapStorage: @unchecked Sendable {
         if isFloat {
             conversionScratch = []
         } else {
-            conversionScratch = [Float](repeating: 0, count: max(1, maxFrames))
+            // An interleaved buffer carries a sample per channel for each of those frames.
+            let interleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0
+            let samplesPerFrame = interleaved ? max(1, Int(format.mChannelsPerFrame)) : 1
+            conversionScratch = [Float](repeating: 0, count: max(1, maxFrames) * samplesPerFrame)
         }
     }
 

@@ -2340,3 +2340,119 @@ extension WaveformKitTests {
         loader.cancel()
     }
 }
+
+// MARK: - Integer PCM in the AVPlayer tap
+
+#if canImport(MediaToolbox)
+final class AmplitudeTapPCMTests: XCTestCase {
+
+    /// One callback's worth of a 1 kHz sine at half of full scale (RMS 0.354), measured by the tap
+    /// from samples laid out as `bits`, `bytesPerSample` and `flags` say.  `encode` writes one
+    /// sample at the given address; bytes it leaves alone are zero.
+    private func measure(
+        bits: UInt32,
+        bytesPerSample: Int,
+        flags: AudioFormatFlags,
+        channels: Int = 1,
+        encode: (Double, UnsafeMutableRawPointer) -> Void
+    ) -> (amplitude: Float, bands: [Float]) {
+        let frames = 1_024
+        let interleaved = flags & kAudioFormatFlagIsNonInterleaved == 0
+        let samplesPerFrame = interleaved ? channels : 1
+        let bytesPerFrame = bytesPerSample * samplesPerFrame
+        let storage = AmplitudeTapStorage(bandCount: 32, sampleRate: 44_100)
+        storage.prepare(maxFrames: frames, format: AudioStreamBasicDescription(
+            mSampleRate: 44_100, mFormatID: kAudioFormatLinearPCM, mFormatFlags: flags,
+            mBytesPerPacket: UInt32(bytesPerFrame), mFramesPerPacket: 1, mBytesPerFrame: UInt32(bytesPerFrame),
+            mChannelsPerFrame: UInt32(channels), mBitsPerChannel: bits, mReserved: 0
+        ))
+
+        let buffers = AudioBufferList.allocate(maximumBuffers: interleaved ? 1 : channels)
+        defer { free(buffers.unsafeMutablePointer) }
+        for index in buffers.indices {
+            let data = UnsafeMutableRawPointer.allocate(byteCount: frames * bytesPerFrame, alignment: 16)
+            data.initializeMemory(as: UInt8.self, repeating: 0, count: frames * bytesPerFrame)
+            for frame in 0..<frames {
+                let value = 0.5 * sin(2 * .pi * 1_000 * Double(frame) / 44_100)
+                for channel in 0..<samplesPerFrame {
+                    encode(value, data + frame * bytesPerFrame + channel * bytesPerSample)
+                }
+            }
+            buffers[index] = AudioBuffer(
+                mNumberChannels: UInt32(samplesPerFrame), mDataByteSize: UInt32(frames * bytesPerFrame), mData: data
+            )
+        }
+        defer { for buffer in buffers { buffer.mData?.deallocate() } }
+
+        amplitudeTapMeasure(buffers, into: storage)
+        return storage.snapshot()
+    }
+
+    private static let packedInteger = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+
+    /// Writes `value`, scaled to a `bits` wide integer, as `width` bytes with the lowest first.
+    private func littleEndian(_ value: Double, bits: Int, width: Int, to out: UnsafeMutableRawPointer) {
+        let sample = Int64((value * Double(Int64(1) << (bits - 1))).rounded())
+        for byte in 0..<width {
+            out.storeBytes(of: UInt8(truncatingIfNeeded: sample >> (8 * byte)), toByteOffset: byte, as: UInt8.self)
+        }
+    }
+
+    func testIntegerWidthsMeasureLikeFloat32() {
+        let float = measure(
+            bits: 32, bytesPerSample: 4,
+            flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved
+        ) { $1.storeBytes(of: Float($0), as: Float.self) }
+        XCTAssertEqual(float.amplitude, 0.354, accuracy: 0.01)
+        XCTAssertGreaterThan(float.bands.max() ?? 0, 0.3)
+
+        for (bits, width) in [(16, 2), (24, 3), (32, 4)] {
+            for channels in [1, 2] {
+                let integer = measure(
+                    bits: UInt32(bits), bytesPerSample: width,
+                    flags: Self.packedInteger | kAudioFormatFlagIsNonInterleaved, channels: channels
+                ) { self.littleEndian($0, bits: bits, width: width, to: $1) }
+                XCTAssertEqual(integer.amplitude, float.amplitude, accuracy: 0.001, "Int\(bits), \(channels) channels")
+                let bandError = zip(integer.bands, float.bands).map { abs($0 - $1) }.max() ?? 1
+                XCTAssertLessThan(bandError, 0.01, "Int\(bits), \(channels) channels")
+            }
+        }
+    }
+
+    func testInterleavedStereoFillsTheWholeCallback() {
+        // `maxFrames` counts frames, so a full interleaved callback has twice as many samples.
+        for (bits, width) in [(16, 2), (24, 3), (32, 4)] {
+            let stereo = measure(
+                bits: UInt32(bits), bytesPerSample: width, flags: Self.packedInteger, channels: 2
+            ) { self.littleEndian($0, bits: bits, width: width, to: $1) }
+            XCTAssertEqual(stereo.amplitude, 0.354, accuracy: 0.01, "Int\(bits)")
+            XCTAssertGreaterThan(stereo.bands.max() ?? 0, 0.3, "Int\(bits)")
+        }
+    }
+
+    func testLayoutsTheTapCannotReadStaySilent() {
+        // 24-bit samples padded to 32 bits, in the low three bytes and in the high three.
+        let low = measure(bits: 24, bytesPerSample: 4, flags: kAudioFormatFlagIsSignedInteger) {
+            self.littleEndian($0, bits: 24, width: 4, to: $1)
+        }
+        let high = measure(
+            bits: 24, bytesPerSample: 4, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsAlignedHigh
+        ) { self.littleEndian($0, bits: 24, width: 3, to: $1 + 1) }
+        let swappedInteger = measure(
+            bits: 16, bytesPerSample: 2, flags: Self.packedInteger | kAudioFormatFlagIsBigEndian
+        ) { $1.storeBytes(of: Int16($0 * 32_767).bigEndian, as: Int16.self) }
+        let swappedFloat = measure(
+            bits: 32, bytesPerSample: 4,
+            flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsBigEndian
+        ) { $1.storeBytes(of: Float($0).bitPattern.bigEndian, as: UInt32.self) }
+        let results = [
+            ("24 in 32, low", low), ("24 in 32, high", high),
+            ("big-endian Int16", swappedInteger), ("big-endian Float32", swappedFloat),
+        ]
+        for (name, result) in results {
+            XCTAssertEqual(result.amplitude, 0, name)
+            XCTAssertEqual(result.bands.max(), 0, name)
+        }
+    }
+}
+#endif

@@ -741,8 +741,8 @@ which changes 1× bars slightly. Load with `pyramidResolution: 0` for the 0.6.0 
 
 - **`AVAudioPlayer` has no spectrum** — `AVAudioPlayerAmplitudeTap.bands` is always empty. Use
   `AVAudioEnginePlayer` for local files with bands.
-- **Unusual PCM formats** — the live taps read `Float32` and `Int16` audio. `Int24`, `Int32` and
-  big-endian streams read as silence.
+- **Unusual PCM formats** — the live taps read `Float32`, `Int16`, `Int32` and packed `Int24` audio.
+  24-bit samples padded to 32 bits and big-endian streams read as silence.
 - **iOS 17 / macOS 14 minimum** — the package uses `@Observable`. An iOS 16 backport is not
   scheduled.
 - **Swift 6 toolchain required** — Xcode 15 cannot resolve the package. The language *mode* is
