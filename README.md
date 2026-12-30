@@ -13,7 +13,7 @@ external dependencies.
 ![Platforms](https://img.shields.io/badge/Platforms-iOS%2017%20%7C%20macOS%2014%20%7C%20tvOS%2017%20%7C%20visionOS%201%20%7C%20watchOS%2010-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 [![Documentation](https://img.shields.io/badge/Docs-Swift%20Package%20Index-F05138)](https://swiftpackageindex.com/GRimAce11/WaveformKit/documentation/waveformkit)
-![Tests](https://img.shields.io/badge/Tests-203%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-206%20passing-brightgreen)
 
 ```swift
 @State private var loader = WaveformLoader()

@@ -3,8 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
+    # Markdown-only changes build nothing new. The DocC catalog is the exception:
+    # its Markdown is what the documentation job checks.
+    paths: ['**', '!**.md', 'Sources/**/*.docc/**']
   pull_request:
     branches: [main]
+    # Markdown-only changes build nothing new. The DocC catalog is the exception:
+    # its Markdown is what the documentation job checks.
+    paths: ['**', '!**.md', 'Sources/**/*.docc/**']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
