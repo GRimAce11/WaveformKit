@@ -33,6 +33,9 @@ WaveformView(loader: loader, currentTime: player.currentTime, onSeek: { player.s
 ### Essentials
 
 - <doc:GettingStarted>
+- <doc:Loading>
+- <doc:Troubleshooting>
+- <doc:HowItWorks>
 - ``WaveformView``
 - ``WaveformLoader``
 - ``WaveformState``
@@ -40,6 +43,7 @@ WaveformView(loader: loader, currentTime: player.currentTime, onSeek: { player.s
 
 ### Appearance
 
+- <doc:Styles>
 - ``WaveformStyle``
 - ``WaveformMovement``
 - ``WaveformColors``
@@ -62,6 +66,7 @@ WaveformView(loader: loader, currentTime: player.currentTime, onSeek: { player.s
 
 ### Markers
 
+- <doc:Markers>
 - ``WaveformMarker``
 
 ### Decoding and Caching
@@ -73,6 +78,7 @@ WaveformView(loader: loader, currentTime: player.currentTime, onSeek: { player.s
 
 ### Playback
 
+- <doc:Playback>
 - ``WaveformPlayerAdapter``
 - ``AVPlayerAdapter``
 - ``AVAudioPlayerAdapter``
@@ -82,6 +88,7 @@ WaveformView(loader: loader, currentTime: player.currentTime, onSeek: { player.s
 ### Live Audio
 
 - <doc:RealtimeSafety>
+- <doc:Recording>
 - ``AmplitudeTap``
 - ``AVPlayerAmplitudeTap``
 - ``AVAudioPlayerAmplitudeTap``
