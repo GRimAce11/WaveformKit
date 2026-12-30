@@ -26,8 +26,11 @@ WaveformView(
 )
 ```
 
-A pinch is anchored at the gesture centroid, so the audio under your fingers stays put. Zoom is
-clamped by ``WaveformZoomOptions/maxZoomFactor`` and ``WaveformZoomOptions/minVisibleDuration``,
+A pinch is anchored at the gesture centroid, so the audio under your fingers stays put. For
+`.circular`, the angle runs clockwise from the top, just as when seeking. A pinch at the exact
+centre keeps the middle of the visible range in place.
+
+Zoom is clamped by ``WaveformZoomOptions/maxZoomFactor`` and ``WaveformZoomOptions/minVisibleDuration``,
 whichever binds first.
 
 ### What should a drag do?

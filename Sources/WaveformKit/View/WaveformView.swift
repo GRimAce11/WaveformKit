@@ -157,6 +157,8 @@ public struct WaveformView: View {
             viewport: viewportBinding,
             options: zoomOptions,
             isEnabled: zoomEnabled,
+            style: style,
+            size: size,
             rightToLeft: runsRightToLeft
         ))
         .accessibilityElement(children: .ignore)
@@ -748,6 +750,21 @@ public struct WaveformView: View {
 
     private static let dragThreshold: CGFloat = 4
 
+    /// Map the pinch centroid to progress through the visible range.
+    nonisolated static func pinchAnchor(
+        _ point: UnitPoint, in size: CGSize, style: WaveformStyle, rightToLeft: Bool
+    ) -> Double {
+        if case .circular = style {
+            // At the centre there is no angle, so keep the middle of the visible range pinned.
+            guard point != .center, size.width > 0, size.height > 0 else { return 0.5 }
+            // Resolve the unit point before measuring the angle: the view need not be square.
+            let location = CGPoint(x: point.x * size.width, y: point.y * size.height)
+            return seekProgress(for: location, in: size, style: style)
+        }
+        let x = Double(point.x)
+        return rightToLeft ? 1 - x : x
+    }
+
     /// Map a touch point to 0...1 progress. Linear for X-axis styles, angular for circular.
     nonisolated private static func seekProgress(for location: CGPoint, in size: CGSize, style: WaveformStyle) -> Double {
         switch style {
@@ -970,6 +987,8 @@ private struct WaveformMagnifyModifier: ViewModifier {
     let viewport: Binding<WaveformViewport>?
     let options: WaveformZoomOptions
     let isEnabled: Bool
+    let style: WaveformStyle
+    let size: CGSize
     /// Time runs right to left, so the anchor's position is measured from the right edge.
     let rightToLeft: Bool
 
@@ -1043,10 +1062,11 @@ private struct WaveformMagnifyModifier: ViewModifier {
                 )
                 var vp = viewport.wrappedValue
                 // `startAnchor` keeps the audio under the pinch centroid pinned in place.
-                let x = Double(value.startAnchor.x)
                 vp.zoom(
                     to: target,
-                    anchor: rightToLeft ? 1 - x : x,
+                    anchor: WaveformView.pinchAnchor(
+                        value.startAnchor, in: size, style: style, rightToLeft: rightToLeft
+                    ),
                     minSpan: options.minVisibleDuration
                 )
                 viewport.wrappedValue = vp

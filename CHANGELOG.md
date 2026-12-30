@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Pinching a `.circular` waveform keeps the time at the pinch angle in place, even in a rectangular view.
 - The watchOS build failed on Swift 6.2: the type checker timed out on the label angle of circular markers.
 - `AVPlayerAmplitudeTap`: interleaved `Int16` stereo read as silence once a callback was more than
   half full. The conversion buffer was sized in frames instead of samples.

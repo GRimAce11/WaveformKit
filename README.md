@@ -315,8 +315,6 @@ Button("Trim to selection") { trim(to: selection!) }
   backwards. Draw labels in an overlay, or pin `.waveformTimelineDirection(.leftToRight)`.
 - **Selection does not auto-scroll** — while zoomed, an edge stops at the edge of the view. Pan
   or zoom out to go further.
-- **Pinch on `.circular`** anchors horizontally, which is arbitrary on a circle. It works, but it
-  is not the intended pairing.
 
 ---
 
