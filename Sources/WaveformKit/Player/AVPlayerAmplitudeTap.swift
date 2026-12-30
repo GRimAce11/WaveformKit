@@ -157,22 +157,24 @@ private let amplitudeTapProcess: MTAudioProcessingTapProcessCallback = {
 
     let storagePtr = MTAudioProcessingTapGetStorage(tap)
     let storage = Unmanaged<AmplitudeTapStorage>.fromOpaque(storagePtr).takeUnretainedValue()
+    amplitudeTapMeasure(UnsafeMutableAudioBufferListPointer(bufferListInOut), into: storage)
+}
 
-    let abl = UnsafeMutableAudioBufferListPointer(bufferListInOut)
-
+/// Everything the process callback does once it has the source audio.  A function of its own so
+/// tests can hand it buffers in any PCM format.  Runs on the audio thread.
+func amplitudeTapMeasure(_ abl: UnsafeMutableAudioBufferListPointer, into storage: AmplitudeTapStorage) {
     let isFloat: Bool
-    let isInt16: Bool
+    let integerBytes: Int   // bytes per integer sample; 0 for a layout the tap can't read
     if let fmt = storage.sourceFormat {
+        guard (fmt.mFormatFlags & kAudioFormatFlagIsBigEndian) == 0 else { return }   // Nothing below swaps bytes.
         isFloat = (fmt.mFormatFlags & kAudioFormatFlagIsFloat) != 0
-        isInt16 = !isFloat
-            && (fmt.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0
-            && fmt.mBitsPerChannel == 16
+        integerBytes = isFloat ? 0 : bytesPerIntegerSample(fmt)
     } else {
         // No prepare callback fired yet — assume the historical default of Float32 PCM.
         isFloat = true
-        isInt16 = false
+        integerBytes = 0
     }
-    guard isFloat || isInt16 else { return }   // Unsupported integer width — skip cleanly.
+    guard isFloat || integerBytes > 0 else { return }   // Unsupported layout — skip cleanly.
 
     var sumSquares: Float = 0
     var totalCount: Float = 0
@@ -199,33 +201,43 @@ private let amplitudeTapProcess: MTAudioProcessingTapProcessCallback = {
                 firstChannelReady = true
             }
         } else {
-            // ── Int16 path ────────────────────────────────────────────────────────────────
-            // Convert Int16 → Float32 in the pre-allocated conversionScratch.  All pointer
+            // ── Integer path ──────────────────────────────────────────────────────────────
+            // Convert to Float32 in the pre-allocated conversionScratch.  All pointer
             // usage (vDSP calls, FFT push) stays inside the single exclusive borrow of
             // conversionScratch so no pointer escapes the closure.  This eliminates the
             // original bug where `floatPtr` was extracted from withUnsafeBufferPointer and
             // used after the closure's exclusive borrow had ended (undefined behaviour).
-            let int16Count = Int(buf.mDataByteSize) / MemoryLayout<Int16>.size
-            guard int16Count > 0, int16Count <= storage.conversionScratch.count else { continue }
-            let intPtr = data.assumingMemoryBound(to: Int16.self)
+            let sampleCount = Int(buf.mDataByteSize) / integerBytes
+            guard sampleCount > 0, sampleCount <= storage.conversionScratch.count else { continue }
 
             var rms: Float = 0
             let shouldPush = !firstChannelReady   // capture by value before the closure
 
             storage.conversionScratch.withUnsafeMutableBufferPointer { scratch in
                 guard let base = scratch.baseAddress else { return }
-                // Int16 → Float32 in [-1, 1]: convert then scale. No heap allocation.
-                vDSP_vflt16(intPtr, 1, base, 1, vDSP_Length(int16Count))
-                var scale: Float = 1.0 / 32768.0
-                vDSP_vsmul(base, 1, &scale, base, 1, vDSP_Length(int16Count))
+                // Integer → Float32 in [-1, 1]: convert then scale.  Realtime-safe at every width:
+                // vDSP writes straight into the scratch, so there is no heap allocation.
+                var scale: Float
+                switch integerBytes {
+                case 2:
+                    vDSP_vflt16(data.assumingMemoryBound(to: Int16.self), 1, base, 1, vDSP_Length(sampleCount))
+                    scale = 1.0 / 32_768.0
+                case 3:
+                    vDSP_vflt24(data.assumingMemoryBound(to: vDSP_int24.self), 1, base, 1, vDSP_Length(sampleCount))
+                    scale = 1.0 / 8_388_608.0
+                default:
+                    vDSP_vflt32(data.assumingMemoryBound(to: Int32.self), 1, base, 1, vDSP_Length(sampleCount))
+                    scale = 1.0 / 2_147_483_648.0
+                }
+                vDSP_vsmul(base, 1, &scale, base, 1, vDSP_Length(sampleCount))
                 // RMS and FFT push happen inside the closure — pointer stays valid.
-                vDSP_rmsqv(base, 1, &rms, vDSP_Length(int16Count))
+                vDSP_rmsqv(base, 1, &rms, vDSP_Length(sampleCount))
                 if shouldPush {
-                    storage.analyzer.push(samples: base, count: int16Count)
+                    storage.analyzer.push(samples: base, count: sampleCount)
                 }
             }
-            sumSquares += rms * rms * Float(int16Count)
-            totalCount += Float(int16Count)
+            sumSquares += rms * rms * Float(sampleCount)
+            totalCount += Float(sampleCount)
             if shouldPush { firstChannelReady = true }
         }
     }
@@ -237,6 +249,18 @@ private let amplitudeTapProcess: MTAudioProcessingTapProcessCallback = {
     let amplitude = totalCount > 0 ? sqrt(sumSquares / totalCount) : 0
     storage.analyzer.computeBands(out: &storage.bandScratch)
     storage.writeFromAudioThread(amplitude: min(1, max(0, amplitude)))
+}
+
+/// Size of one sample in the integer layouts the tap converts, or 0 for any other.  24-bit samples
+/// count only when packed: vDSP reads them back to back, without the padding of a 32-bit slot.
+private func bytesPerIntegerSample(_ format: AudioStreamBasicDescription) -> Int {
+    guard (format.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0 else { return 0 }
+    switch format.mBitsPerChannel {
+    case 16: return 2
+    case 24: return (format.mFormatFlags & kAudioFormatFlagIsPacked) != 0 ? 3 : 0
+    case 32: return 4
+    default: return 0
+    }
 }
 
 #endif

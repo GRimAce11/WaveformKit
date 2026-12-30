@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `AVPlayerAmplitudeTap` reads `Int32` and packed `Int24` audio, which used to leave the waveform
+  silent.
+
 ### Fixed
 
 - The watchOS build failed on Swift 6.2: the type checker timed out on the label angle of circular markers.
+- `AVPlayerAmplitudeTap`: interleaved `Int16` stereo read as silence once a callback was more than
+  half full. The conversion buffer was sized in frames instead of samples.
+- `AVPlayerAmplitudeTap`: big-endian streams showed noise. They now read as silence, as documented.
 
 ## [0.8.1] - 2026-12-01
 
