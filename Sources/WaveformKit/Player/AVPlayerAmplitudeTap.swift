@@ -182,22 +182,26 @@ func amplitudeTapMeasure(_ abl: UnsafeMutableAudioBufferListPointer, into storag
 
     for buf in abl {
         guard let data = buf.mData, buf.mDataByteSize > 0 else { continue }
+        // More than one when interleaved.  The FFT then gets the first channel only, as it does
+        // for separate buffers: all in turn would lower every frequency.  Realtime-safe: a
+        // strided copy, no allocation.
+        let channels = max(1, Int(buf.mNumberChannels))
 
         if isFloat {
             // ── Float32 path ──────────────────────────────────────────────────────────────
             // `data` is owned by the tap's ABL for the duration of this callback; the pointer
             // is valid here without any closure wrapping.
-            let frameCount = Int(buf.mDataByteSize) / MemoryLayout<Float>.size
-            guard frameCount > 0 else { continue }
+            let sampleCount = Int(buf.mDataByteSize) / MemoryLayout<Float>.size
+            guard sampleCount > 0 else { continue }
             let floatPtr = data.assumingMemoryBound(to: Float.self)
 
             var rms: Float = 0
-            vDSP_rmsqv(floatPtr, 1, &rms, vDSP_Length(frameCount))
-            sumSquares += rms * rms * Float(frameCount)
-            totalCount += Float(frameCount)
+            vDSP_rmsqv(floatPtr, 1, &rms, vDSP_Length(sampleCount))
+            sumSquares += rms * rms * Float(sampleCount)
+            totalCount += Float(sampleCount)
 
             if !firstChannelReady {
-                storage.analyzer.push(samples: floatPtr, count: frameCount)
+                storage.analyzer.push(samples: floatPtr, count: sampleCount / channels, stride: channels)
                 firstChannelReady = true
             }
         } else {
@@ -233,7 +237,7 @@ func amplitudeTapMeasure(_ abl: UnsafeMutableAudioBufferListPointer, into storag
                 // RMS and FFT push happen inside the closure — pointer stays valid.
                 vDSP_rmsqv(base, 1, &rms, vDSP_Length(sampleCount))
                 if shouldPush {
-                    storage.analyzer.push(samples: base, count: sampleCount)
+                    storage.analyzer.push(samples: base, count: sampleCount / channels, stride: channels)
                 }
             }
             sumSquares += rms * rms * Float(sampleCount)

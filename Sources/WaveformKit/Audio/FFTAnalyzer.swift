@@ -98,32 +98,49 @@ final class FFTAnalyzer: @unchecked Sendable {
     ///
     /// If `count` exceeds `fftSize` (unexpected in normal tap usage), only the most-recent
     /// `fftSize` samples are retained — the FFT always operates on one full window.
+    ///
+    /// `stride` is the distance between two samples of one channel: the channel count for an
+    /// interleaved buffer, of which only the first channel is read.  `count` counts frames.
     @discardableResult
-    func push(samples: UnsafePointer<Float>, count: Int) -> Bool {
+    func push(samples: UnsafePointer<Float>, count: Int, stride: Int = 1) -> Bool {
         // Keep only the most-recent fftSize samples when the caller overshoots.
         // In practice the AVAudioEngine tap delivers count <= fftSize every callback.
         let effective = min(count, fftSize)
-        let src = samples + (count - effective)   // skip older excess if count > fftSize
+        let src = samples + (count - effective) * stride   // skip older excess if count > fftSize
 
         // Replace the original per-element scalar loop (512 modulo + 512 bounds-checked
         // subscripts per callback) with two pointer-arithmetic block copies.
-        // `update(from:count:)` compiles to a single memmove for trivially-copyable types.
+        // `update(from:count:)` compiles to a single memmove for trivially-copyable types;
+        // a strided source goes through vDSP instead.
         ring.withUnsafeMutableBufferPointer { buf in
             guard let base = buf.baseAddress else { return }
             let space1 = fftSize - writePos       // contiguous space before the ring wraps
             if effective <= space1 {
                 // Single contiguous copy — no wrap.
-                (base + writePos).update(from: src, count: effective)
+                Self.copy(src, stride: stride, to: base + writePos, count: effective)
             } else {
                 // Split into two copies around the ring boundary.
-                (base + writePos).update(from: src, count: space1)
-                base.update(from: src + space1, count: effective - space1)
+                Self.copy(src, stride: stride, to: base + writePos, count: space1)
+                Self.copy(src + space1 * stride, stride: stride, to: base, count: effective - space1)
             }
         }
         // Bitmask wrap: safe because fftSize is always a power of two (precondition in init).
         writePos = (writePos + effective) & (fftSize - 1)
         fillCount = min(fftSize, fillCount + effective)
         return fillCount >= fftSize
+    }
+
+    /// Copies every `stride`-th sample.  No allocations.
+    private static func copy(
+        _ src: UnsafePointer<Float>, stride: Int, to dst: UnsafeMutablePointer<Float>, count: Int
+    ) {
+        if stride == 1 {
+            dst.update(from: src, count: count)
+        } else {
+            // vDSP's plain copy, `vDSP_mmov`, is about six times slower on a strided source.
+            var one: Float = 1
+            vDSP_vsmul(src, vDSP_Stride(stride), &one, dst, 1, vDSP_Length(count))
+        }
     }
 
     /// Run FFT over the current ring contents and write `bandCount` band values into `out`.

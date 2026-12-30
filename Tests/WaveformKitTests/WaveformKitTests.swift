@@ -547,6 +547,37 @@ final class WaveformKitTests: XCTestCase {
         }
     }
 
+    /// The first channel of an interleaved buffer must fill the ring exactly as the same samples
+    /// do on their own, also across the wrap and when a push is longer than the ring.
+    func testFFTStridedPushReadsTheFirstChannel() {
+        let sampleRate: Float = 44100
+        let mono = (0..<2_500).map { sinf(2 * .pi * 880 * Float($0) / sampleRate) }
+
+        for channels in [2, 6] {
+            // Full-scale noise everywhere but in the first channel.
+            var interleaved = (0..<(mono.count * channels)).map { $0 % 3 == 0 ? Float(1) : Float(-1) }
+            for (frame, sample) in mono.enumerated() { interleaved[frame * channels] = sample }
+
+            for chunks in [[700, 700], [1_024, 300], [900, 1_600]] {
+                let expected = FFTAnalyzer(fftSize: 1024, bandCount: 32, sampleRate: sampleRate)
+                let strided = FFTAnalyzer(fftSize: 1024, bandCount: 32, sampleRate: sampleRate)
+                var frame = 0
+                for size in chunks {
+                    mono.withUnsafeBufferPointer { _ = expected.push(samples: $0.baseAddress! + frame, count: size) }
+                    interleaved.withUnsafeBufferPointer {
+                        _ = strided.push(samples: $0.baseAddress! + frame * channels, count: size, stride: channels)
+                    }
+                    frame += size
+                }
+                var expectedBands = [Float](repeating: 0, count: 32)
+                var stridedBands = expectedBands
+                expected.computeBands(out: &expectedBands)
+                strided.computeBands(out: &stridedBands)
+                XCTAssertEqual(stridedBands, expectedBands, "\(channels) channels, chunks of \(chunks)")
+            }
+        }
+    }
+
     // MARK: - FFT performance benchmarks
 
     /// Establishes an upper-bound performance budget for computeBands().
@@ -2427,6 +2458,25 @@ final class AmplitudeTapPCMTests: XCTestCase {
             ) { self.littleEndian($0, bits: bits, width: width, to: $1) }
             XCTAssertEqual(stereo.amplitude, 0.354, accuracy: 0.01, "Int\(bits)")
             XCTAssertGreaterThan(stereo.bands.max() ?? 0, 0.3, "Int\(bits)")
+        }
+    }
+
+    func testInterleavedStereoKeepsATonesFrequency() {
+        // With both channels in turn, the analyzer would hear the 1 kHz tone at 500 Hz.
+        let edges = FFTAnalyzer.computeBandEdges(fftSize: 1_024, bandCount: 32, sampleRate: 44_100)
+        let toneBin = Int((1_000 * 1_024 / 44_100.0).rounded())
+        let toneBand = edges.lastIndex { $0 <= toneBin }
+
+        let float = measure(
+            bits: 32, bytesPerSample: 4, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, channels: 2
+        ) { $1.storeBytes(of: Float($0), as: Float.self) }
+        XCTAssertEqual(float.bands.firstIndex(of: float.bands.max() ?? 0), toneBand, "Float32")
+
+        for (bits, width) in [(16, 2), (24, 3), (32, 4)] {
+            let integer = measure(
+                bits: UInt32(bits), bytesPerSample: width, flags: Self.packedInteger, channels: 2
+            ) { self.littleEndian($0, bits: bits, width: width, to: $1) }
+            XCTAssertEqual(integer.bands.firstIndex(of: integer.bands.max() ?? 0), toneBand, "Int\(bits)")
         }
     }
 
