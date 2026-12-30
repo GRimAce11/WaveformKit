@@ -205,7 +205,7 @@ WaveformView(
 ### Podcast episodes in a list
 
 `.inScrollView` lets vertical drags scroll the list while taps and horizontal drags still seek.
-For long lists of rows that never play, a [snapshot](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/styles) is cheaper still.
+For long lists of rows that never play, a [snapshot](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Styles.md) is cheaper still.
 
 ```swift
 List(episodes) { episode in
@@ -237,7 +237,7 @@ WaveformView(
 ```
 
 Add `NSMicrophoneUsageDescription` to your Info.plist. See
-[Recording](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/recording).
+[Recording](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Recording.md).
 
 ### Editor timeline: zoom, pan, markers and a selection
 
@@ -277,18 +277,18 @@ Button("Trim to selection") { trim(to: selection!) }
 
 | Guide | |
 |---|---|
-| Load audio, progress, caching | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/loading) |
-| Styles, colours, custom renderers, Metal | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/styles) |
-| Players and live spectrum | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/playback) |
-| Seeking, markers, VoiceOver | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/markers) |
+| Load audio, progress, caching | [Read](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Loading.md) |
+| Styles, colours, custom renderers, Metal | [Read](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Styles.md) |
+| Players and live spectrum | [Read](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Playback.md) |
+| Seeking, markers, VoiceOver | [Read](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Markers.md) |
 | Zoom and pan | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/zoomandpan) |
 | Region selection | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/regionselection) |
-| Microphone recording | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/recording) |
+| Microphone recording | [Read](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Recording.md) |
 | Apple Watch | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/applewatch) |
 | Apple TV | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/appletv) |
 | Right-to-left languages | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/righttoleft) |
-| Troubleshooting | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/troubleshooting) |
-| How it works | [Read](https://swiftpackageindex.com/GRimAce11/WaveformKit/main/documentation/waveformkit/howitworks) |
+| Troubleshooting | [Read](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/Troubleshooting.md) |
+| How it works | [Read](https://github.com/GRimAce11/WaveformKit/blob/main/Sources/WaveformKit/WaveformKit.docc/HowItWorks.md) |
 
 ---
 
