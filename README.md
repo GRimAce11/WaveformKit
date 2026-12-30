@@ -53,6 +53,29 @@ playback moves.
 
 <p align="center"><em>From the demo app — <code>.bars</code>, <code>.mirroredBars</code> and <code>.dancingBars</code> under <code>.reactive</code> movement.</em></p>
 
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src=".github/media/selection.png" alt="Waveform with a highlighted range and two orange edge handles" width="100%" /><br />
+<b>Region selection</b><br />Drag to select, then adjust either edge.
+</td>
+<td width="50%" align="center" valign="top">
+<img src=".github/media/zoom.png" alt="Zoomed waveform with a bar showing the visible range from 0:22 to 0:37" width="100%" /><br />
+<b>Zoom and pan</b><br />The demo at 4×, with its visible range.
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src=".github/media/markers.png" alt="Partly played waveform with Intro, Verse and Outro markers" width="100%" /><br />
+<b>Markers and regions</b><br />Label points and stretches of the audio.
+</td>
+<td width="50%" align="center" valign="top">
+<img src=".github/media/watch.png" alt="Apple Watch showing a waveform at 2× zoom with zoom and play buttons" width="200" /><br />
+<b>Apple Watch</b><br />Zoom with the Digital Crown or the buttons.
+</td>
+</tr>
+</table>
+
 ## Platforms
 
 | | iOS / iPadOS | macOS | visionOS | watchOS | tvOS |
