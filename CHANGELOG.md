@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `AVPlayerAmplitudeTap` reads `Int32` and packed `Int24` audio, which used to leave the waveform
-  silent.
+  silent. Thanks to [@Jalmusta](https://github.com/Jalmusta) for this and the two tap fixes below
+  ([#4](https://github.com/GRimAce11/WaveformKit/pull/4)).
 
 ### Fixed
 
