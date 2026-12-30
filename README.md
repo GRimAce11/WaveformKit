@@ -28,6 +28,17 @@ That is a complete, scrubbable waveform: it decodes the file in the background, 
 and progress bar while it works, caches the result on disk, and draws the played portion as
 playback moves.
 
+## Why WaveformKit
+
+- **It is a control, not only a picture.** Seek, zoom, pan, add markers and select a range, with
+  no gesture code of your own.
+- **Live spectrum built in,** from `AVPlayer`, `AVAudioEngine` or the microphone, with no
+  allocation on the audio thread.
+- **Usable without sight and in right-to-left languages,** including VoiceOver selection editing.
+- **All five Apple platforms,** including Digital Crown zoom on Apple Watch and Siri Remote
+  seeking on Apple TV.
+- **No third-party dependencies.**
+
 ---
 
 ## Contents
@@ -101,6 +112,9 @@ dependencies: [
     .package(url: "https://github.com/GRimAce11/WaveformKit.git", from: "0.8.1")
 ]
 ```
+
+The latest release is 0.8.1. `Int32` and packed `Int24` support in the live taps is on `main` and
+ships in the [next release](https://github.com/GRimAce11/WaveformKit/issues/8).
 
 The package builds cleanly under the Swift 6 language mode. It also declares Swift 5 mode, so it
 still compiles if your project pins one — but the toolchain itself must be Swift 6.0 or newer.
@@ -240,8 +254,16 @@ Add `NSMicrophoneUsageDescription` to your Info.plist. See
 ### Editor timeline: zoom, pan, markers and a selection
 
 ```swift
-@State private var viewport  = WaveformViewport(duration: summary.duration)
+// In a view that is handed `summary`:
+@State private var viewport: WaveformViewport
 @State private var selection: ClosedRange<TimeInterval>?
+
+init(summary: WaveformSummary) {
+    self.summary = summary
+    _viewport = State(initialValue: WaveformViewport(duration: summary.duration))
+}
+
+// In body:
 
 WaveformView(
     summary:          summary,
@@ -438,8 +460,15 @@ Give the view a `WaveformViewport` binding and it becomes zoomable: pinch to zoo
 double-tap to reset. Without a binding, nothing changes.
 
 ```swift
-@State private var viewport = WaveformViewport(duration: summary.duration)
+// In a view that is handed `summary`:
+@State private var viewport: WaveformViewport
 
+init(summary: WaveformSummary) {
+    self.summary = summary
+    _viewport = State(initialValue: WaveformViewport(duration: summary.duration))
+}
+
+// In body:
 WaveformView(summary: summary, currentTime: t, viewport: $viewport, onSeek: { player.seek(to: $0) })
 ```
 
@@ -729,9 +758,6 @@ amplitude tap or `AVAudioEnginePlayer`, and use `.reactive` or `.combined` movem
 
 **My list won't scroll over the waveforms.** Use `zoom: .inScrollView` on the rows.
 
-**Bars look different after upgrading to 0.7.0.** Summaries now include the high-zoom pyramid,
-which changes 1× bars slightly. Load with `pyramidResolution: 0` for the 0.6.0 look.
-
 **Recording fails straight away.** Add `NSMicrophoneUsageDescription` to Info.plist, and check
 `recorder.lastError`.
 
@@ -741,7 +767,8 @@ which changes 1× bars slightly. Load with `pyramidResolution: 0` for the 0.6.0 
 
 - **`AVAudioPlayer` has no spectrum** — `AVAudioPlayerAmplitudeTap.bands` is always empty. Use
   `AVAudioEnginePlayer` for local files with bands.
-- **Unusual PCM formats** — the live taps read `Float32`, `Int16`, `Int32` and packed `Int24` audio.
+- **Unusual PCM formats** — the live taps read `Float32` and `Int16` audio, plus `Int32` and packed
+  `Int24` from the next release.
   24-bit samples padded to 32 bits and big-endian streams read as silence.
 - **iOS 17 / macOS 14 minimum** — the package uses `@Observable`. An iOS 16 backport is not
   scheduled.
@@ -832,6 +859,13 @@ At 44.1 kHz with 1024-frame buffers, that is under 0.03 % of the audio thread's 
   - ✅ watchOS, with Digital Crown zoom
   - ✅ tvOS, with Siri Remote seeking
   - Not scheduled: an iOS 16 backport (`ObservableObject`)
+
+**Planned**, in the [issues](https://github.com/GRimAce11/WaveformKit/issues): a loudness option
+([#6](https://github.com/GRimAce11/WaveformKit/issues/6)), a hover time preview
+([#7](https://github.com/GRimAce11/WaveformKit/issues/7)), stereo display
+([#9](https://github.com/GRimAce11/WaveformKit/issues/9)), loading from a web URL
+([#10](https://github.com/GRimAce11/WaveformKit/issues/10)) and colour by frequency
+([#11](https://github.com/GRimAce11/WaveformKit/issues/11)).
 
 Release-by-release detail is in the [changelog](CHANGELOG.md).
 

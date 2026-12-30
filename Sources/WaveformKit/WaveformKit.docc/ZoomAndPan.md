@@ -9,8 +9,15 @@ double-tap to reset. Without a binding there is no zoom state to drive, and the 
 inert — so adding zoom is opt-in and changes nothing for views that do not want it.
 
 ```swift
-@State private var viewport = WaveformViewport(duration: summary.duration)
+// In a view that is handed `summary`:
+@State private var viewport: WaveformViewport
 
+init(summary: WaveformSummary) {
+    self.summary = summary
+    _viewport = State(initialValue: WaveformViewport(duration: summary.duration))
+}
+
+// In body:
 WaveformView(
     summary:     summary,
     currentTime: player.currentTime,
