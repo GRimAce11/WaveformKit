@@ -16,13 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Pinching a `.circular` waveform keeps the time at the pinch angle in place, even in a rectangular view.
+  Thanks to [@joencrypts](https://github.com/joencrypts)
+  ([#3](https://github.com/GRimAce11/WaveformKit/issues/3)).
 - The watchOS build failed on Swift 6.2: the type checker timed out on the label angle of circular markers.
 - `AVPlayerAmplitudeTap`: interleaved `Int16` stereo read as silence once a callback was more than
   half full. The conversion buffer was sized in frames instead of samples.
 - `AVPlayerAmplitudeTap`: big-endian streams showed noise. They now read as silence, as documented.
 - `AVPlayerAmplitudeTap`: the bands of an interleaved stereo stream sat an octave too low, because
   the FFT got both channels in turn. It now gets the first one, as it does for separate buffers
-  ([#5](https://github.com/GRimAce11/WaveformKit/issues/5)).
+  ([#5](https://github.com/GRimAce11/WaveformKit/issues/5)). Thanks to
+  [@Jalmusta](https://github.com/Jalmusta).
 
 ## [0.8.1] - 2026-12-01
 
