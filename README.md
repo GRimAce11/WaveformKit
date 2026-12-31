@@ -336,6 +336,10 @@ Release-by-release detail is in the [changelog](CHANGELOG.md).
 Bug reports, ideas and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Full API
 documentation is hosted on the Swift Package Index.
 
+## How it is built
+
+Parts of WaveformKit are built with help from Claude Code.
+
 ## Support
 
 If this project saves you time, you can support its upkeep.
