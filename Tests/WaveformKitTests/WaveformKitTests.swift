@@ -776,6 +776,38 @@ final class WaveformKitTests: XCTestCase {
         XCTAssertEqual(vp.visibleRange.upperBound, 100, accuracy: 0.1)
     }
 
+    func testCircularPinchAnchorsClockwiseFromTheTop() {
+        let size = CGSize(width: 200, height: 200)
+        let points: [(UnitPoint, Double)] = [
+            (.top, 0), (.trailing, 0.25), (.bottom, 0.5), (.leading, 0.75),
+            (UnitPoint(x: 0.25, y: 0.25), 0.875), (.center, 0.5)
+        ]
+        for (point, expected) in points {
+            let anchor = WaveformView.pinchAnchor(point, in: size, style: .circular(), rightToLeft: false)
+            XCTAssertEqual(anchor, expected, accuracy: 1e-9)
+        }
+    }
+
+    func testCircularPinchKeepsTimeAtAnAngleInAWideView() {
+        // The centroid is 50 points right and 50 up: 1/8 of a turn, even though
+        // the normalised distances on the two axes differ.
+        let anchor = WaveformView.pinchAnchor(
+            UnitPoint(x: 0.625, y: 0.25), in: CGSize(width: 400, height: 200),
+            style: .circular(), rightToLeft: false
+        )
+        var vp = WaveformViewport(duration: 120)
+        vp.visibleRange = 20...60
+        vp.zoom(to: 6, anchor: anchor)
+        XCTAssertEqual(vp.time(forVisibleProgress: 0.125), 25, accuracy: 1e-9)
+    }
+
+    func testLinearPinchFollowsTimelineDirection() {
+        let point = UnitPoint(x: 0.25, y: 0.1)
+        let size = CGSize(width: 200, height: 60)
+        XCTAssertEqual(WaveformView.pinchAnchor(point, in: size, style: .bars(), rightToLeft: false), 0.25)
+        XCTAssertEqual(WaveformView.pinchAnchor(point, in: size, style: .bars(), rightToLeft: true), 0.75)
+    }
+
     func testViewportPanShiftsRange() {
         var vp = WaveformViewport(duration: 100)
         vp.zoom(to: 4)          // span = 25 s, centred
