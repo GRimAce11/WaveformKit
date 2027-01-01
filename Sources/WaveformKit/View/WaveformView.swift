@@ -42,6 +42,7 @@ public struct WaveformView: View {
     /// content.  Combined with `timelineDirection` to decide which way time runs.
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.waveformTimelineDirection) private var timelineDirection
+    @Environment(\.waveformAbsoluteLevel) private var absoluteLevel
 
     public init(
         summary: WaveformSummary,
@@ -345,6 +346,9 @@ public struct WaveformView: View {
     ///
     /// Wrap the result in `UIImage(cgImage:)` (iOS / tvOS / visionOS) or
     /// `NSImage(cgImage:size:)` (macOS) as needed.
+    ///
+    /// A snapshot does not inherit the app's environment, so pass `absoluteLevel` here rather
+    /// than using `View.waveformAbsoluteLevel(_:)`.
     @MainActor
     public static func snapshot(
         summary: WaveformSummary,
@@ -358,7 +362,8 @@ public struct WaveformView: View {
         colors: WaveformColors = WaveformColors(),
         markers: [WaveformMarker] = [],
         scale: CGFloat = 2,
-        layoutDirection: LayoutDirection = .leftToRight
+        layoutDirection: LayoutDirection = .leftToRight,
+        absoluteLevel: Bool = false
     ) -> CGImage? {
         let view = WaveformView(
             summary: summary,
@@ -375,6 +380,7 @@ public struct WaveformView: View {
         // `ImageRenderer` cannot capture a UIKit/AppKit-backed view, so a snapshot always uses
         // Canvas whatever backend the app has chosen.
         .waveformRenderingBackend(.canvas)
+        .waveformAbsoluteLevel(absoluteLevel)
         // A snapshot has no app environment to inherit, so the direction is a parameter.
         .environment(\.layoutDirection, layoutDirection)
         let renderer = ImageRenderer(content: view)
@@ -894,12 +900,14 @@ public struct WaveformView: View {
         let levelData: [Float]
         let startIdx: Int
         let endIdx: Int
+        var peak = summary.normalizationPeak
         if let pyramid = summary.pyramid,
            let slice = pyramid.slice(for: zoomedViewport?.normalizedRange ?? 0...1, count: count) {
             level     = slice.level
             levelData = pyramid.level(slice.level, mode: resampleMode)
             startIdx  = slice.start
             endIdx    = slice.end
+            peak      = pyramid.normalizationPeak ?? peak
         } else if let vp = zoomedViewport {
             let range = vp.visibleIndices(totalBars: src.count)
             level     = ResampleCache.flatLevel
@@ -914,22 +922,36 @@ public struct WaveformView: View {
         }
         guard startIdx < endIdx else { return [] }
 
+        let gain = absoluteLevel ? Self.absoluteGain(peak: peak) : 1
+
         if let cached = resampleCache.get(
             summaryID: summary.id, count: count, level: level,
-            startIdx: startIdx, endIdx: endIdx, mode: resampleMode
+            startIdx: startIdx, endIdx: endIdx, mode: resampleMode, gain: gain
         ) {
             return cached
         }
 
-        let result = resampleAmplitudes(
+        var result = resampleAmplitudes(
             src: levelData, startIdx: startIdx, endIdx: endIdx,
             targetCount: count, mode: resampleMode
         )
+        if gain != 1 { result = result.map { min(1, $0 * gain) } }
         resampleCache.set(
             result, summaryID: summary.id, count: count, level: level,
-            startIdx: startIdx, endIdx: endIdx, mode: resampleMode
+            startIdx: startIdx, endIdx: endIdx, mode: resampleMode, gain: gain
         )
         return result
+    }
+
+    /// The RMS level drawn at full height under absolute level: that of a full-scale sine,
+    /// 3 dB below a sample of 1.  Only square-like audio is louder, whereas measuring against 1
+    /// would leave even loud masters well short of the top.
+    nonisolated static let fullScaleLevel = Float(0.5.squareRoot())
+
+    /// What turns amplitudes normalised to `peak` back into heights relative to full scale.
+    nonisolated static func absoluteGain(peak: Float?) -> Float {
+        guard let peak, peak.isFinite else { return 1 }
+        return max(0, peak) / fullScaleLevel
     }
 
     /// Rolling sinusoidal placeholder used when `.idle` is requested with no loaded summary, so
@@ -1128,6 +1150,38 @@ extension WaveformView {
                 style: style, movement: .idle, resampleMode: resampleMode, colors: colors
             )
         }
+    }
+}
+
+// MARK: - waveformAbsoluteLevel modifier
+
+private struct WaveformAbsoluteLevelKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var waveformAbsoluteLevel: Bool {
+        get { self[WaveformAbsoluteLevelKey.self] }
+        set { self[WaveformAbsoluteLevelKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Draws the `WaveformView`s inside this view at their real loudness, so a quiet clip
+    /// stands lower than a loud one.  By default every summary fills the height with its own
+    /// loudest bin.
+    ///
+    /// Full height is the RMS level of a full-scale sine (about 0.707, or -3 dB); anything
+    /// louder is clipped to it.  Summaries without ``WaveformSummary/normalizationPeak`` draw
+    /// as usual, including ones cached before it existed — remove those with `WaveformCache`
+    /// to have them decoded again.  `.dancingBars` follows the live signal and is unaffected.
+    ///
+    /// `WaveformView.snapshot` takes an `absoluteLevel` argument instead.
+    ///
+    /// - Parameter isEnabled: Pass `false` to go back to the default inside a view that turned
+    ///   it on.
+    public func waveformAbsoluteLevel(_ isEnabled: Bool = true) -> some View {
+        environment(\.waveformAbsoluteLevel, isEnabled)
     }
 }
 

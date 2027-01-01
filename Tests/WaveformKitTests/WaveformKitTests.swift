@@ -2538,3 +2538,158 @@ final class AmplitudeTapPCMTests: XCTestCase {
     }
 }
 #endif
+
+// MARK: - Absolute level
+
+final class AbsoluteLevelTests: XCTestCase {
+
+    /// One second of a sine with this peak amplitude, binned the way the decoders bin it.
+    private func summary(sine peak: Float) -> WaveformSummary {
+        var accumulator = AmplitudeAccumulator(
+            totalFrames: 44_100, channelCount: 1, targetBars: 20,
+            pyramidResolution: 512, onProgress: nil
+        )
+        accumulator.append((0..<44_100).map { peak * sin(Float($0) * 0.5) })
+        return accumulator.finish(duration: 1, sampleRate: 44_100, channelCount: 1)
+    }
+
+    func testDecodeKeepsTheDivisorAndNormalisesAsBefore() throws {
+        let loud = summary(sine: 1), quiet = summary(sine: 0.1)
+
+        XCTAssertEqual(try XCTUnwrap(loud.amplitudes.max()), 1)
+        XCTAssertEqual(try XCTUnwrap(quiet.amplitudes.max()), 1)
+        XCTAssertEqual(try XCTUnwrap(loud.normalizationPeak), 0.707, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(quiet.normalizationPeak), 0.0707, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(quiet.pyramid?.normalizationPeak), 0.0707, accuracy: 0.002)
+    }
+
+    func testSilenceHasAZeroPeak() {
+        let silence = summary(sine: 0)
+
+        XCTAssertEqual(silence.normalizationPeak, 0)
+        XCTAssertEqual(silence.pyramid?.normalizationPeak, 0)
+        XCTAssertEqual(silence.amplitudes.max(), 0)
+    }
+
+    func testNothingDecodedHasNoPeak() {
+        var accumulator = AmplitudeAccumulator(
+            totalFrames: 0, channelCount: 1, targetBars: 20, pyramidResolution: 512, onProgress: nil
+        )
+        let empty = accumulator.finish(duration: 0, sampleRate: 44_100, channelCount: 1)
+
+        XCTAssertNil(empty.normalizationPeak)
+    }
+
+    func testPeaksSurviveCodableAndMayBeAbsent() throws {
+        let decoded = summary(sine: 0.1)
+        let restored = try JSONDecoder().decode(
+            WaveformSummary.self, from: JSONEncoder().encode(decoded)
+        )
+        XCTAssertEqual(restored, decoded)
+        XCTAssertEqual(restored.pyramid?.normalizationPeak, decoded.pyramid?.normalizationPeak)
+
+        // What an older cache or a server sends: no peak on the summary or on the pyramid.
+        let json = """
+        {"amplitudes":[0.5,1],"duration":1,"sampleRate":44100,"channelCount":1,
+         "pyramid":{"base":"AID//w=="}}
+        """
+        let old = try JSONDecoder().decode(WaveformSummary.self, from: Data(json.utf8))
+        XCTAssertNil(old.normalizationPeak)
+        XCTAssertNil(old.pyramid?.normalizationPeak)
+        XCTAssertEqual(old.pyramid?.resolution, 2)
+    }
+
+    // MARK: Drawing
+
+    /// Height in pixels of the tallest bar in a snapshot of a 100-point-tall view.
+    @MainActor
+    private func barHeight(
+        of summary: WaveformSummary,
+        absoluteLevel: Bool,
+        zoomed: Bool = false
+    ) throws -> Int {
+        var viewport = WaveformViewport(duration: summary.duration)
+        if zoomed { viewport.zoom(to: 4, anchor: 0.5, minSpan: 0.01) }
+        let view = WaveformView(
+            summary: summary, currentTime: 0, style: .bars(count: 10, spacing: 0, cornerRadius: 0),
+            colors: WaveformColors(played: .black, unplayed: .black),
+            viewport: zoomed ? .constant(viewport) : nil
+        )
+        .frame(width: 100, height: 100)
+        .waveformRenderingBackend(.canvas)
+        .waveformAbsoluteLevel(absoluteLevel)
+
+        let image = try XCTUnwrap(ImageRenderer(content: view).cgImage)
+        return try inkedRows(image)
+    }
+
+    private func inkedRows(_ image: CGImage) throws -> Int {
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        try pixels.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return (0..<height).filter { row in
+            (0..<width).contains { pixels[(row * width + $0) * 4 + 3] > 127 }
+        }.count
+    }
+
+    @MainActor
+    func testQuietFileDrawsLowerOnlyWithAbsoluteLevel() throws {
+        let loud = summary(sine: 1), quiet = summary(sine: 0.1)
+
+        for zoomed in [false, true] {
+            XCTAssertEqual(try barHeight(of: quiet, absoluteLevel: false, zoomed: zoomed), 100)
+            XCTAssertEqual(try barHeight(of: loud, absoluteLevel: false, zoomed: zoomed), 100)
+            XCTAssertEqual(try barHeight(of: loud, absoluteLevel: true, zoomed: zoomed), 100, accuracy: 1)
+            XCTAssertEqual(try barHeight(of: quiet, absoluteLevel: true, zoomed: zoomed), 10, accuracy: 1)
+        }
+    }
+
+    @MainActor
+    func testAbsoluteLevelClipsAtFullHeightAndKeepsSilenceLow() throws {
+        let hot = WaveformSummary(
+            amplitudes: [1], duration: 1, sampleRate: 44_100, channelCount: 1, normalizationPeak: 1
+        )
+        XCTAssertEqual(try barHeight(of: hot, absoluteLevel: true), 100)
+        // `BarLayout.minimumBarHeight`.
+        XCTAssertEqual(try barHeight(of: summary(sine: 0), absoluteLevel: true), 2)
+    }
+
+    @MainActor
+    func testSummaryWithoutAPeakDrawsAsBefore() throws {
+        let server = WaveformSummary(
+            amplitudes: [0.5], duration: 1, sampleRate: 44_100, channelCount: 1
+        )
+        XCTAssertEqual(try barHeight(of: server, absoluteLevel: true), 50, accuracy: 1)
+    }
+
+    /// A server that scales both arrays by one peak only has to send it once.
+    @MainActor
+    func testPyramidWithoutAPeakSharesTheSummarys() throws {
+        let server = WaveformSummary(
+            amplitudes: [1], duration: 1, sampleRate: 44_100, channelCount: 1,
+            pyramid: WaveformSummaryPyramid(amplitudes: [1, 1]),
+            normalizationPeak: WaveformView.fullScaleLevel / 2
+        )
+        XCTAssertEqual(try barHeight(of: server, absoluteLevel: true), 50, accuracy: 1)
+    }
+
+    @MainActor
+    func testSnapshotTakesAbsoluteLevel() throws {
+        let quiet = summary(sine: 0.1)
+        let image = try XCTUnwrap(WaveformView.snapshot(
+            summary: quiet, size: CGSize(width: 100, height: 100),
+            style: .bars(count: 10, spacing: 0, cornerRadius: 0),
+            colors: WaveformColors(played: .black, unplayed: .black),
+            scale: 1, absoluteLevel: true
+        ))
+        XCTAssertEqual(try inkedRows(image), 10, accuracy: 1)
+    }
+}

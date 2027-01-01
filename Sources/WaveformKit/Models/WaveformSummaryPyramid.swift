@@ -41,11 +41,19 @@ public struct WaveformSummaryPyramid: Sendable, Equatable {
     private let peakLevels: [[Float]]
     private let meanLevels: [[Float]]
 
+    /// The loudest base bin's RMS level, which the base bins were divided by, or `nil` when
+    /// unknown.  It can exceed ``WaveformSummary/normalizationPeak``, because a fine bin can be
+    /// louder than any bar.  A pyramid without one is drawn with its summary's.
+    public let normalizationPeak: Float?
+
     /// Build a pyramid from its finest level.
     ///
     /// - Parameter amplitudes: Base-level bins in time order, normalised to `0...1`.  Values
     ///   outside that range are clamped and non-finite values read as silence.
-    public init(amplitudes: [Float]) {
+    /// - Parameter normalizationPeak: What the bins were divided by, if you want them drawn at
+    ///   their real level.
+    public init(amplitudes: [Float], normalizationPeak: Float? = nil) {
+        self.normalizationPeak = normalizationPeak
         let base = amplitudes.map(Self.quantise)
         var peaks: [[Float]] = [base]
         var means: [[Float]] = [base]
@@ -162,9 +170,10 @@ public struct WaveformSummaryPyramid: Sendable, Equatable {
 
     // MARK: - Equatable
 
-    /// Two pyramids are equal when their base levels are; every other level is derived.
+    /// Two pyramids are equal when their base levels and peaks are; every other level is derived.
     public static func == (lhs: WaveformSummaryPyramid, rhs: WaveformSummaryPyramid) -> Bool {
         lhs.baseAmplitudes == rhs.baseAmplitudes
+            && lhs.normalizationPeak == rhs.normalizationPeak
     }
 }
 
@@ -176,6 +185,7 @@ extension WaveformSummaryPyramid: Codable {
         /// Base level as little-endian `UInt16`s.  `JSONEncoder` writes `Data` as base64, which
         /// is about a fifth the size of the same bins written as JSON numbers.
         case base
+        case normalizationPeak
     }
 
     public init(from decoder: Decoder) throws {
@@ -193,7 +203,10 @@ extension WaveformSummaryPyramid: Codable {
                 return Float(UInt16(littleEndian: bits)) / Float(UInt16.max)
             }
         }
-        self.init(amplitudes: values)
+        self.init(
+            amplitudes: values,
+            normalizationPeak: try container.decodeIfPresent(Float.self, forKey: .normalizationPeak)
+        )
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -201,5 +214,6 @@ extension WaveformSummaryPyramid: Codable {
         let words = baseAmplitudes.map { UInt16($0 * Float(UInt16.max) + 0.5).littleEndian }
         let data = words.withUnsafeBufferPointer { Data(buffer: $0) }
         try container.encode(data, forKey: .base)
+        try container.encodeIfPresent(normalizationPeak, forKey: .normalizationPeak)
     }
 }
