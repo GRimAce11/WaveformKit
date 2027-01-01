@@ -98,16 +98,19 @@ struct AmplitudeAccumulator {
         }
         onProgress?(1.0)   // signal decode complete
 
-        Self.normaliseToUnitPeak(&amplitudes)
-        Self.normaliseToUnitPeak(&fine)
-        let pyramid = fine.count > amplitudes.count ? WaveformSummaryPyramid(amplitudes: fine) : nil
+        let peak = Self.normaliseToUnitPeak(&amplitudes)
+        // Fine bins catch shorter bursts than bars do, so the pyramid has a peak of its own.
+        let finePeak = Self.normaliseToUnitPeak(&fine)
+        let pyramid = fine.count > amplitudes.count
+            ? WaveformSummaryPyramid(amplitudes: fine, normalizationPeak: finePeak) : nil
 
         return WaveformSummary(
             amplitudes: amplitudes,
             duration: duration,
             sampleRate: sampleRate,
             channelCount: channelCount,
-            pyramid: pyramid
+            pyramid: pyramid,
+            normalizationPeak: peak
         )
     }
 
@@ -120,8 +123,11 @@ struct AmplitudeAccumulator {
         } ?? 0
     }
 
-    private static func normaliseToUnitPeak(_ values: inout [Float]) {
-        guard let peak = values.max(), peak > 0 else { return }
-        values = values.map { $0 / peak }
+    /// Scales `values` so the loudest is 1, and returns what they were divided by — 0 for
+    /// silence, which is left as it is, and `nil` when there is nothing to measure.
+    private static func normaliseToUnitPeak(_ values: inout [Float]) -> Float? {
+        guard let peak = values.max() else { return nil }
+        if peak > 0 { values = values.map { $0 / peak } }
+        return peak.isFinite ? peak : nil
     }
 }

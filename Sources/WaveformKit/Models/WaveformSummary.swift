@@ -15,6 +15,15 @@ public struct WaveformSummary: Sendable, Codable, Equatable {
     /// caches have none and render from `amplitudes` exactly as before.
     public let pyramid: WaveformSummaryPyramid?
 
+    /// The loudest bin's RMS level, which `amplitudes` were divided by — so
+    /// `amplitudes[i] * normalizationPeak` is the real level of bin `i`, where a sample of 1 is
+    /// digital full scale.  0 for silence.
+    ///
+    /// `AudioDecoder` fills it in, and `View.waveformAbsoluteLevel(_:)` draws with it.  `nil`
+    /// for summaries from `MicrophoneRecorder`, `demo(...)`, older caches, or a server that
+    /// does not send it; those always draw as they are.
+    public let normalizationPeak: Float?
+
     /// Opaque cache-keying token.  Two summaries with identical amplitude data compare equal
     /// via `==` regardless of their `id` — `id` is intentionally excluded from `Equatable`.
     /// Each `init(...)` call and each `init(from:)` decode produces a fresh `UUID` so that
@@ -26,13 +35,15 @@ public struct WaveformSummary: Sendable, Codable, Equatable {
         duration: TimeInterval,
         sampleRate: Double,
         channelCount: Int,
-        pyramid: WaveformSummaryPyramid? = nil
+        pyramid: WaveformSummaryPyramid? = nil,
+        normalizationPeak: Float? = nil
     ) {
         self.amplitudes  = amplitudes
         self.duration    = duration
         self.sampleRate  = sampleRate
         self.channelCount = channelCount
         self.pyramid     = pyramid
+        self.normalizationPeak = normalizationPeak
         self.id          = UUID()
     }
 
@@ -43,16 +54,17 @@ public struct WaveformSummary: Sendable, Codable, Equatable {
         lhs.duration     == rhs.duration    &&
         lhs.sampleRate   == rhs.sampleRate  &&
         lhs.channelCount == rhs.channelCount &&
-        lhs.pyramid      == rhs.pyramid
+        lhs.pyramid      == rhs.pyramid     &&
+        lhs.normalizationPeak == rhs.normalizationPeak
     }
 
     // MARK: - Codable (id excluded — fresh UUID on each decode)
     //
-    // `pyramid` is optional on the wire, so JSON written before 0.7.0 — or by a server that only
-    // sends flat amplitudes — still decodes.
+    // `pyramid` and `normalizationPeak` are optional on the wire, so JSON written before they
+    // existed — or by a server that only sends flat amplitudes — still decodes.
 
     enum CodingKeys: String, CodingKey {
-        case amplitudes, duration, sampleRate, channelCount, pyramid
+        case amplitudes, duration, sampleRate, channelCount, pyramid, normalizationPeak
     }
 
     public init(from decoder: Decoder) throws {
@@ -62,6 +74,7 @@ public struct WaveformSummary: Sendable, Codable, Equatable {
         sampleRate    = try c.decode(Double.self,        forKey: .sampleRate)
         channelCount  = try c.decode(Int.self,           forKey: .channelCount)
         pyramid       = try c.decodeIfPresent(WaveformSummaryPyramid.self, forKey: .pyramid)
+        normalizationPeak = try c.decodeIfPresent(Float.self, forKey: .normalizationPeak)
         id            = UUID()   // each decoded instance gets a distinct cache-key identity
     }
 

@@ -3,7 +3,7 @@ import Accelerate
 
 // MARK: - ResampleCache
 
-/// Cache for resampled amplitude arrays, keyed by (summaryID, targetCount, source level, visibleSlice).
+/// Cache for resampled amplitude arrays, keyed by (summaryID, targetCount, source level, visibleSlice, gain).
 ///
 /// `WaveformView` holds one `ResampleCache` instance per view identity via `@State`.
 /// Under reactive or dancing-bars movement the view body runs at 30–60 Hz; without caching
@@ -38,6 +38,8 @@ final class ResampleCache {
         var startIdx: Int
         var endIdx: Int
         var mode: WaveformResampleMode
+        /// Factor already applied to the values, so toggling absolute level misses.
+        var gain: Float
     }
 
     private struct Entry {
@@ -58,11 +60,11 @@ final class ResampleCache {
 
     func get(
         summaryID: UUID, count: Int, level: Int = ResampleCache.flatLevel,
-        startIdx: Int, endIdx: Int, mode: WaveformResampleMode
+        startIdx: Int, endIdx: Int, mode: WaveformResampleMode, gain: Float = 1
     ) -> [Float]? {
         let key = Key(
             summaryID: summaryID, count: count, level: level,
-            startIdx: startIdx, endIdx: endIdx, mode: mode
+            startIdx: startIdx, endIdx: endIdx, mode: mode, gain: gain
         )
         guard let entry = store[key] else { return nil }
         clock &+= 1
@@ -72,7 +74,7 @@ final class ResampleCache {
 
     func set(
         _ result: [Float], summaryID: UUID, count: Int, level: Int = ResampleCache.flatLevel,
-        startIdx: Int, endIdx: Int, mode: WaveformResampleMode
+        startIdx: Int, endIdx: Int, mode: WaveformResampleMode, gain: Float = 1
     ) {
         // Evict stale entries the moment a new summary arrives.
         if summaryID != activeSummaryID {
@@ -82,7 +84,7 @@ final class ResampleCache {
         clock &+= 1
         store[Key(
             summaryID: summaryID, count: count, level: level,
-            startIdx: startIdx, endIdx: endIdx, mode: mode
+            startIdx: startIdx, endIdx: endIdx, mode: mode, gain: gain
         )] = Entry(value: result, lastUsed: clock)
         evictIfNeeded()
     }
